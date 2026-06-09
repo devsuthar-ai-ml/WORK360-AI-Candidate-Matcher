@@ -1,142 +1,625 @@
-# WORK360 Candidate Matcher Interview Guide
+# WORK360 Candidate Matcher – Interview Guide
 
-## 1. Architecture Explanation
+## Project Overview
 
-WORK360 is built with a clean separation of concerns:
+WORK360 Candidate Matcher is an AI-powered recruitment platform that helps recruiters find the most relevant candidates from a candidate database.
 
-- **API layer**: FastAPI routes in `backend/api/v1/routes`.
-- **Service layer**: JD parsing, search, ranking, and embedding logic in `backend/services`.
-- **Database layer**: asyncpg pool management in `backend/database/database_client.py`.
-- **Schema layer**: Pydantic models in `backend/schemas`.
-- **Scripts**: seeding and embedding generation in `backend/scripts`.
+The recruiter submits a job description, the system extracts structured information using Gemini, performs semantic similarity search using pgvector embeddings, applies a custom ranking algorithm, and returns the best matching candidates with explainable scores.
 
-## 2. Data Flow Explanation
+---
 
-1. Recruiter sends a job description to `/mike/match`.
-2. The backend parses the JD using Gemini via `ChatGoogleGenerativeAI`.
-3. Parsed fields are validated into a Pydantic `JDStructured` model.
-4. The search service applies SQL filters for experience and location.
-5. A pgvector vector search computes cosine distance inside PostgreSQL.
-6. The top 30 candidate set is returned for ranking.
-7. The ranking layer scores each candidate and adds explainability.
-8. The API returns the final ranked candidates.
+# Architecture
 
-## 3. Why Gemini
+The project follows a layered architecture.
 
-- Gemini is used for natural language understanding of job descriptions.
-- It enables deterministic structured output when prompted correctly.
-- The model is used with `temperature=0` to reduce randomness.
+### API Layer
 
-## 4. Why LangChain
+Location:
 
-- LangChain provides prompt templating and guardrails.
-- It simplifies the LLM invocation flow.
-- The solution uses modern `ChatGoogleGenerativeAI` and `ainvoke()`.
+```text
+backend/api/v1/routes
+```
 
-## 5. Why pgvector
+Responsibilities:
 
-- pgvector stores embeddings natively in PostgreSQL.
-- It allows efficient similarity search using index support.
-- This avoids moving large vectors into application memory.
+* Receive requests
+* Validate inputs
+* Call business services
+* Return responses
 
-## 6. Why Hybrid Search
+Files:
 
-- SQL filters reduce the candidate set first using deterministic fields.
-- Vector search then ranks candidates semantically.
-- This balances precision and speed.
+```text
+health.py
+match.py
+```
 
-## 7. Why Scoring Engine
+---
 
-- Most candidates are semantically relevant, but not all match the JD exactly.
-- The scoring engine adds skill, experience, and location factors.
-- This creates explainable shortlisting results.
+### Service Layer
 
-## 8. Why Supabase
+Location:
 
-- Supabase is a managed PostgreSQL platform with pgvector support.
-- It matches the requirement for Postgres + modern vector search.
-- The code is database-agnostic enough for any Postgres host.
+```text
+backend/services
+```
 
-## 9. Why FastAPI
+Responsibilities:
 
-- FastAPI is fast, async, and easy to explain.
-- It integrates well with Pydantic for request/response validation.
-- It supports lifecycle events for database connection pools.
+* JD Parsing
+* Embedding Generation
+* Semantic Search
+* Candidate Ranking
 
-## 10. Edge Cases Handled
+Files:
 
-- Empty or too-short job descriptions are rejected.
-- Gemini integration failures return `503`.
-- No matched candidates return `404`.
-- SQL filtering keeps location and experience bounds strict.
-- Markdown code fences are stripped from Gemini responses.
+```text
+jd_parser.py
+embeddings.py
+search.py
+ranking.py
+```
 
-## 11. Future Improvements
+---
 
-- Add frontend UI with Next.js, Tailwind, and candidate detail cards.
-- Add authorization and user sessions.
-- Add model telemetry and prompt versioning.
-- Add more robust JD schema enforcement.
-- Add fallback search for poor embeddings.
+### Database Layer
 
-## 12. Top 20 Technical Interview Questions and Answers
+Location:
 
-1. **How does the application parse job descriptions?**
-   - It uses LangChain with `ChatGoogleGenerativeAI`, a structured prompt, and JSON validation.
+```text
+backend/database
+```
 
-2. **How is determinism enforced?**
-   - The Gemini call uses `temperature=0` and a strict prompt asking for JSON only.
+Responsibilities:
 
-3. **Why do you use pgvector?**
-   - To store and search embeddings directly in PostgreSQL, avoiding external vector stores.
+* PostgreSQL connection management
+* Connection pooling
+* Query execution
 
-4. **What is hybrid search?**
-   - Filtering by SQL on deterministic fields, then applying vector similarity on the reduced set.
+Files:
 
-5. **Why filter on experience and location first?**
-   - It cuts down candidates quickly and lets semantic search focus on role/skill similarity.
+```text
+database_client.py
+```
 
-6. **How do you compute final score?**
-   - Weighted sum: semantic 50%, skills 30%, experience 10%, location 10%.
+---
 
-7. **Why not use role as a SQL filter?**
-   - Roles are semantically similar and should be matched via embeddings, not exact text.
+### Schema Layer
 
-8. **How are missing skills reported?**
-   - The ranking code compares candidate skills to JD skills and returns missing values.
+Location:
 
-9. **What does the confidence label mean?**
-   - `High` for final score >= 85, `Medium` for >= 65, otherwise `Low`.
+```text
+backend/schemas
+```
 
-10. **Why use asyncpg?**
-    - It provides efficient async PostgreSQL access for FastAPI.
+Responsibilities:
 
-11. **How does the app manage DB connections?**
-    - It initializes a shared asyncpg pool on startup and closes it on shutdown.
+* Request validation
+* Response validation
+* Data consistency
 
-12. **What is `ChatGoogleGenerativeAI` used for?**
-    - It calls the Gemini model from LangChain with async invocation.
+Files:
 
-13. **How do you handle bad Gemini outputs?**
-    - The app strips Markdown fences, sanitizes JSON, and raises `GeminiError` if invalid.
+```text
+request.py
+response.py
+```
 
-14. **Why use Pydantic v2?**
-    - It provides modern validation and field validators for request handling.
+---
 
-15. **What happens when no candidates are found?**
-    - The API returns a 404 error with a clear message.
+### Frontend Layer
 
-16. **How does the embedding script work?**
-    - It loads `all-MiniLM-L6-v2`, batches candidate text, encodes vectors, and updates the DB.
+Location:
 
-17. **Why is the ranking layer separate from search?**
-    - It keeps semantic search pure and lets business rules apply in a clear scoring layer.
+```text
+frontend/src
+```
 
-18. **What would you improve for production?**
-    - Add robust logging, observability, request tracing, and retry handling.
+Responsibilities:
 
-19. **How would you test this system?**
-    - Use unit tests for parsing/search/ranking and API tests for endpoint behavior.
+* Recruiter interface
+* JD submission
+* Candidate display
+* Score visualization
 
-20. **How do you avoid secrets in code?**
-    - All sensitive values are loaded from `.env` and never committed to source control.
+---
+
+# Complete Data Flow
+
+### Step 1
+
+Recruiter pastes Job Description.
+
+Example:
+
+```text
+Looking for AI Engineer with Python, FastAPI, LangChain and 2-4 years experience in Delhi NCR.
+```
+
+---
+
+### Step 2
+
+Frontend sends request:
+
+```http
+POST /mike/match
+```
+
+Request:
+
+```json
+{
+  "job_description": "...",
+  "top_k": 10
+}
+```
+
+---
+
+### Step 3
+
+Gemini parses the JD.
+
+Output:
+
+```json
+{
+  "role": "AI Engineer",
+  "skills": [
+    "Python",
+    "FastAPI",
+    "LangChain"
+  ],
+  "experience_min": 2,
+  "experience_max": 4,
+  "location": "Delhi NCR"
+}
+```
+
+---
+
+### Step 4
+
+Embedding is generated from:
+
+```text
+Role + Skills
+```
+
+Example:
+
+```text
+AI Engineer.
+Skills: Python, FastAPI, LangChain
+```
+
+---
+
+### Step 5
+
+PostgreSQL applies filters:
+
+```text
+Experience
+Location
+```
+
+---
+
+### Step 6
+
+pgvector performs semantic similarity search.
+
+Similarity Metric:
+
+```text
+Cosine Distance
+```
+
+---
+
+### Step 7
+
+Top candidates are returned.
+
+---
+
+### Step 8
+
+Ranking engine calculates:
+
+* Semantic Score
+* Skill Score
+* Experience Score
+* Location Score
+
+---
+
+### Step 9
+
+Final Score is calculated.
+
+---
+
+### Step 10
+
+Top candidates are returned to the recruiter.
+
+---
+
+# Database Design
+
+Table:
+
+```sql
+candidates
+```
+
+Columns:
+
+```text
+id
+full_name
+email
+role
+skills
+experience_years
+location
+resume_text
+embedding
+created_at
+updated_at
+```
+
+---
+
+# Why Gemini?
+
+Gemini is used for job description understanding.
+
+Benefits:
+
+* Extracts role
+* Extracts skills
+* Extracts experience range
+* Extracts location
+* Converts unstructured text into structured JSON
+
+Model:
+
+```text
+gemini-2.5-flash
+```
+
+Temperature:
+
+```text
+0
+```
+
+Reason:
+
+To reduce randomness and get consistent output.
+
+---
+
+# Why LangChain?
+
+Used for:
+
+```text
+PromptTemplate
+ChatGoogleGenerativeAI
+```
+
+Benefits:
+
+* Cleaner prompts
+* Better maintainability
+* Easier LLM integration
+
+---
+
+# Why PostgreSQL?
+
+Benefits:
+
+* Reliable
+* Scalable
+* Open-source
+* Supports pgvector
+
+---
+
+# Why pgvector?
+
+pgvector allows embeddings to be stored directly inside PostgreSQL.
+
+Benefits:
+
+* No separate vector database
+* Fast similarity search
+* Simple architecture
+
+---
+
+# Why all-MiniLM-L6-v2?
+
+Embedding Model:
+
+```text
+sentence-transformers/all-MiniLM-L6-v2
+```
+
+Benefits:
+
+* Lightweight
+* Fast
+* Accurate
+* Free
+* Generates 384-dimensional vectors
+
+---
+
+# Hybrid Search Strategy
+
+WORK360 uses:
+
+```text
+Structured Filtering
++
+Semantic Vector Search
+```
+
+Filters:
+
+```text
+Experience
+Location
+```
+
+Then:
+
+```text
+Cosine Similarity Search
+```
+
+Benefits:
+
+* Faster search
+* Better precision
+* Better relevance
+
+---
+
+# Ranking Formula
+
+Final Score:
+
+```text
+Semantic Score   = 50%
+Skill Score      = 30%
+Experience Score = 10%
+Location Score   = 10%
+```
+
+Formula:
+
+```text
+Final Score =
+0.50 × Semantic
++
+0.30 × Skill
++
+0.10 × Experience
++
+0.10 × Location
+```
+
+---
+
+# Skill Score Calculation
+
+Example:
+
+Required Skills:
+
+```text
+Python
+FastAPI
+Docker
+```
+
+Candidate Skills:
+
+```text
+Python
+FastAPI
+SQL
+```
+
+Matched:
+
+```text
+Python
+FastAPI
+```
+
+Score:
+
+```text
+2 / 3 × 100
+
+66.67%
+```
+
+---
+
+# Experience Score
+
+Within range:
+
+```text
+100%
+```
+
+Outside range:
+
+```text
+10-point penalty per year difference
+```
+
+---
+
+# Location Score
+
+Exact Match:
+
+```text
+100
+```
+
+Remote Compatible:
+
+```text
+80
+```
+
+Mismatch:
+
+```text
+30
+```
+
+---
+
+# Confidence Levels
+
+```text
+85+     High
+
+65-84   Medium
+
+Below 65 Low
+```
+
+---
+
+# Edge Cases Handled
+
+### Empty JD
+
+Rejected
+
+### Very Short JD
+
+Validation Error
+
+### Gemini Failure
+
+503 Error
+
+### No Candidate Found
+
+404 Error
+
+### Invalid JSON from Gemini
+
+Handled through sanitization
+
+### Markdown Code Blocks
+
+Automatically removed
+
+---
+
+# Challenges Faced During Development
+
+### Database URL Issues
+
+Fixed environment configuration.
+
+### pgvector Dimension Mismatch
+
+Database vector dimension:
+
+```text
+1536
+```
+
+Model dimension:
+
+```text
+384
+```
+
+Fixed by updating schema to:
+
+```text
+vector(384)
+```
+
+### Candidate ID Type Issue
+
+UUID and integer mismatch fixed.
+
+### LangChain Import Issue
+
+Updated imports to latest package structure.
+
+### Smart App Control Blocking DLLs
+
+Disabled Smart App Control to allow Python libraries.
+
+---
+
+# Future Improvements
+
+* Resume PDF Upload
+* Automatic Resume Parsing
+* Authentication & Recruiter Accounts
+* Candidate Management Dashboard
+* Feedback-Based Ranking
+* Analytics & Reporting
+* Background Embedding Jobs
+* Large-Scale Candidate Database
+* Resume Version Tracking
+
+---
+
+# Common Interview Questions
+
+### What problem does this project solve?
+
+It automates candidate shortlisting by combining AI-based JD understanding with semantic candidate matching.
+
+---
+
+### Why use embeddings?
+
+Embeddings capture meaning rather than exact keywords, improving matching quality.
+
+---
+
+### Why not use only SQL search?
+
+SQL relies on exact text matching, while embeddings understand semantic similarity.
+
+---
+
+### Why keep ranking separate from search?
+
+It separates retrieval logic from business logic and keeps the system modular.
+
+---
+
+### What would you improve in production?
+
+Authentication, monitoring, analytics, resume ingestion pipelines, and scalable embedding generation.
+
+---
+
+# GitHub Repository
+
+https://github.com/devsuthar-ai-ml/WORK360-AI-Candidate-Matcher
